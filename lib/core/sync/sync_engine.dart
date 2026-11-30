@@ -180,6 +180,17 @@ class SyncEngine {
     }
   }
 
+  /// Ids of the tasks of [attemptPublicId] that hold a non-blank answer in the
+  /// local store. A resumed attempt uses them to reopen the task the Student
+  /// reached while offline: those moves never advanced the server pointer.
+  Future<Set<String>> answeredTaskIds(String attemptPublicId) async {
+    final rows = await _outboxDao.queryByAttempt(attemptPublicId);
+    return {
+      for (final row in rows)
+        if (row.payload.trim().isNotEmpty) row.pinnedItemPublicId,
+    };
+  }
+
   /// Flushes exactly one row by id, bypassing the active-task exclusion.
   /// Used only by the flush-before-navigate hook (Phase 5/6) and
   /// force-submit (Phase 7) — an explicit action the student actually took,
