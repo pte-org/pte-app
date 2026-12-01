@@ -122,6 +122,7 @@ void main() {
       ),
     ).thenReturn(null);
     when(() => syncEngine.flushNow(any())).thenAnswer((_) async => 0);
+    when(() => syncEngine.answeredTaskIds(any())).thenAnswer((_) async => <String>{});
     when(() => syncEngine.stopSync()).thenReturn(null);
     when(() => syncEngine.setActiveTask(any())).thenReturn(null);
     when(() => timerService.stop()).thenReturn(null);

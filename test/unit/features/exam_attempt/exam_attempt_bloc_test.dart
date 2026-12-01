@@ -158,6 +158,7 @@ void main() {
     when(() => syncEngine.setActiveTask(any())).thenReturn(null);
     when(() => syncEngine.startSync(any())).thenReturn(null);
     when(() => syncEngine.flushNow(any())).thenAnswer((_) async {});
+    when(() => syncEngine.answeredTaskIds(any())).thenAnswer((_) async => <String>{});
     when(() => syncEngine.stopSync()).thenReturn(null);
     when(
       () => syncEngine.taskRejectedExternally,
@@ -263,6 +264,38 @@ void main() {
         () => syncEngine.startSync('attempt-1'),
         () => syncEngine.flushNow('attempt-1'),
       ]);
+    },
+  );
+
+  blocTest<ExamAttemptBloc, ExamAttemptState>(
+    'resuming reopens the furthest task that holds a local answer when the server pointer is behind (offline work)',
+    setUp: () {
+      when(
+        () => sessionEntryRepository.resolveSessionPublicId('session-1'),
+      ).thenAnswer((_) async => 'session-1');
+      when(() => repository.startOrResumeAttempt('session-1')).thenAnswer(
+        (_) async => _inProgressResponse(pinnedItemPublicId: 'item-1'),
+      );
+      when(() => repository.fetchAllTasks('attempt-1')).thenAnswer(
+        (_) async => [
+          _inProgressResponse(pinnedItemPublicId: 'item-1'),
+          _inProgressResponse(pinnedItemPublicId: 'item-2'),
+          _inProgressResponse(pinnedItemPublicId: 'item-3'),
+        ],
+      );
+      when(
+        () => syncEngine.answeredTaskIds('attempt-1'),
+      ).thenAnswer((_) async => {'item-1', 'item-2', 'item-3'});
+    },
+    build: buildBloc,
+    act: (bloc) =>
+        bloc.add(const SessionResolutionRequested(rawInput: 'session-1')),
+    expect: () => [
+      isA<AttemptStarting>(),
+      isA<AttemptInProgress>().having((s) => s.currentIndex, 'currentIndex', 2),
+    ],
+    verify: (_) {
+      verify(() => syncEngine.setActiveTask('item-3')).called(1);
     },
   );
 

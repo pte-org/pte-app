@@ -170,7 +170,7 @@ class ExamAttemptBloc extends Bloc<ExamAttemptEvent, ExamAttemptState> {
         );
         await _syncEngine.flushNow(response.attemptPublicId);
       }
-      await _emitFromResponse(response, emit);
+      await _emitFromResponse(response, emit, resuming: true);
     } on LockdownActivationException catch (e) {
       // STRICT/STANDARD activation failed. Surface as an
       // [AttemptError] so the UI can render the failure dialog; do
@@ -636,10 +636,27 @@ class ExamAttemptBloc extends Bloc<ExamAttemptEvent, ExamAttemptState> {
     }
   }
 
+  /// The server pointer only moves when an answer is submitted online, so a
+  /// restart after offline work would reopen an earlier task. Move forward to
+  /// the furthest task that holds a local answer; never back to a closed one.
+  Future<int> _furthestAnsweredIndex(
+    String attemptPublicId,
+    List<TaskView> allTasks,
+    int serverIndex,
+  ) async {
+    final answered = await _syncEngine.answeredTaskIds(attemptPublicId);
+    var furthest = serverIndex;
+    for (var i = serverIndex + 1; i < allTasks.length; i++) {
+      if (answered.contains(allTasks[i].pinnedItemPublicId)) furthest = i;
+    }
+    return furthest;
+  }
+
   Future<void> _emitFromResponse(
     AttemptTaskResponse response,
-    Emitter<ExamAttemptState> emit,
-  ) async {
+    Emitter<ExamAttemptState> emit, {
+    bool resuming = false,
+  }) async {
     if (response.completed) {
       if (response.attemptStatus != 'SUBMITTED') {
         throw const UnknownApiException(
@@ -685,10 +702,18 @@ class ExamAttemptBloc extends Bloc<ExamAttemptEvent, ExamAttemptState> {
     final currentIndex = allTasks.indexWhere(
       (t) => t.pinnedItemPublicId == task.pinnedItemPublicId,
     );
-    final safeIndex = currentIndex < 0 ? 0 : currentIndex;
+    var safeIndex = currentIndex < 0 ? 0 : currentIndex;
+    if (resuming) {
+      safeIndex = await _furthestAnsweredIndex(
+        response.attemptPublicId,
+        allTasks,
+        safeIndex,
+      );
+    }
+    final activeTask = allTasks[safeIndex];
 
     _prefetchAudio(allTasks);
-    _syncEngine.setActiveTask(task.pinnedItemPublicId);
+    _syncEngine.setActiveTask(activeTask.pinnedItemPublicId);
     // Started on every in-progress transition, not just the first — a
     // no-op while already running (MediaUploadCoordinator.start()'s own
     // guard), so any READ_ALOUD row left over from a prior app session
@@ -696,7 +721,7 @@ class ExamAttemptBloc extends Bloc<ExamAttemptEvent, ExamAttemptState> {
     // limited to whatever attempt was running when it was first recorded
     // (phase-06 Design Constraints).
     _mediaUploadCoordinator.start();
-    _timerService.seedFromTask(task);
+    _timerService.seedFromTask(activeTask);
     _timerService.startPolling(response.attemptPublicId);
     // 15s heartbeat, independent of TimerService's per-task lifecycle and
     // SyncEngine's active-task exclusion (client-side-exam-timer Phase 4) —
@@ -707,7 +732,7 @@ class ExamAttemptBloc extends Bloc<ExamAttemptEvent, ExamAttemptState> {
     emit(
       AttemptInProgress(
         response.attemptPublicId,
-        task,
+        activeTask,
         _timerService.currentSnapshot,
         allTasks: allTasks,
         currentIndex: safeIndex,

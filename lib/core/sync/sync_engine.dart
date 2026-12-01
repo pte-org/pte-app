@@ -180,6 +180,17 @@ class SyncEngine {
     }
   }
 
+  /// Ids of the tasks of [attemptPublicId] that hold a non-blank answer in the
+  /// local store. A resumed attempt uses them to reopen the task the Student
+  /// reached while offline: those moves never advanced the server pointer.
+  Future<Set<String>> answeredTaskIds(String attemptPublicId) async {
+    final rows = await _outboxDao.queryByAttempt(attemptPublicId);
+    return {
+      for (final row in rows)
+        if (row.payload.trim().isNotEmpty) row.pinnedItemPublicId,
+    };
+  }
+
   /// Flushes exactly one row by id, bypassing the active-task exclusion.
   /// Used only by the flush-before-navigate hook (Phase 5/6) and
   /// force-submit (Phase 7) — an explicit action the student actually took,
@@ -348,6 +359,15 @@ class SyncEngine {
         e.message,
       );
       _taskRejectedController.add(answer.pinnedItemPublicId);
+    } on AttemptDeadlinePassedException catch (e) {
+      // The attempt's grace window has passed. The outbox row is terminal and
+      // cannot be retried. Submit is still accepted by the server, but save
+      // attempts are rejected (phase-04 deadline enforcement, FR-02).
+      await _outboxDao.markTerminalRejected(
+        answer.attemptPublicId,
+        answer.pinnedItemPublicId,
+        e.message,
+      );
     } on ConflictException catch (e) {
       // Generic fallback — an already-submitted answer or any other/future
       // 409 cause not yet given its own type. Still terminal (Phase 2's
