@@ -953,4 +953,62 @@ void main() {
       );
     },
   );
+
+  group('Recording with no audio (Round 3 defect D-01)', () {
+    Future<void> expectBlankAnswer(String localFilePath) async {
+      final row = _row(
+        localFilePath: localFilePath,
+        status: PendingMediaUploadStatus.recorded,
+      );
+      var queries = 0;
+      when(
+        () => mediaDao.queryNonReadyByAttempt('attempt-1'),
+      ).thenAnswer((_) async => queries++ == 0 ? [row] : const []);
+      when(
+        () => outboxDao.upsertAnswer(
+          attemptPublicId: any(named: 'attemptPublicId'),
+          pinnedItemPublicId: any(named: 'pinnedItemPublicId'),
+          payload: any(named: 'payload'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => mediaDao.deleteRow(any(), any())).thenAnswer((_) async {});
+
+      await buildCoordinator().flushBeforeSubmit('attempt-1');
+
+      verify(
+        () => outboxDao.upsertAnswer(
+          attemptPublicId: 'attempt-1',
+          pinnedItemPublicId: 'item-1',
+          payload: '',
+        ),
+      ).called(1);
+      verify(() => mediaDao.deleteRow('attempt-1', 'item-1')).called(1);
+      verifyNever(
+        () => mediaRepository.requestPresign(
+          any(),
+          sizeBytes: any(named: 'sizeBytes'),
+        ),
+      );
+    }
+
+    test(
+      'a zero-byte recording is submitted as a blank answer so submit is not blocked',
+      () async {
+        final empty = File('/tmp/attempt-1_item-1_empty.wav');
+        await empty.writeAsBytes(const []);
+        addTearDown(() async {
+          if (empty.existsSync()) await empty.delete();
+        });
+
+        await expectBlankAnswer(empty.path);
+      },
+    );
+
+    test(
+      'a missing recording file is submitted as a blank answer so submit is not blocked',
+      () async {
+        await expectBlankAnswer('/tmp/attempt-1_item-1_missing.wav');
+      },
+    );
+  });
 }
