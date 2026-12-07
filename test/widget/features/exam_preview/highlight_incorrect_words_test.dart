@@ -57,7 +57,7 @@ Future<void> _doubleClick(WidgetTester tester, int index) async {
 void main() {
   for (final width in [375.0, 1280.0]) {
     testWidgets(
-      'host has one framed transcript below audio and double-click toggles words at $width',
+      'host has one framed transcript below audio and click or double-click toggles words at $width',
       (tester) async {
         tester.view.physicalSize = Size(width, 1100);
         tester.view.devicePixelRatio = 1;
@@ -106,8 +106,6 @@ void main() {
         );
         await tester.tap(_word(1));
         await tester.pump(const Duration(milliseconds: 400));
-        expect(answer, isNull);
-        await _doubleClick(tester, 1);
         expect(answer, [1]);
         expect(
           tester.widget<HighlightableWordSpan>(_word(1)).highlighted,

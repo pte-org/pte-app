@@ -21,7 +21,11 @@ class HighlightableWordSpan extends StatelessWidget {
       selected: highlighted,
       button: true,
       onTap: onTap,
+      // A single click (the real PTE behaviour) and a double-click (the
+      // printed instruction) each toggle the word exactly once: the gesture
+      // arena gives a double-click to onDoubleTap only, never to onTap too.
       child: InkWell(
+        onTap: onTap,
         onDoubleTap: onTap,
         child: Text(
           word,
