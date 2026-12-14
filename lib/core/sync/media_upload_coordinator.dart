@@ -175,6 +175,16 @@ class MediaUploadCoordinator {
   Future<void> _advanceInternal(PendingMediaUpload initial) async {
     var current = initial;
     try {
+      if (await _isEmptyBeforeUpload(current)) {
+        // The server refuses a zero-byte upload (sizeBytes must be positive),
+        // so such a row would block submit forever. The student recorded
+        // nothing, which is a blank answer: the backend scores it 0 by rule.
+        _logger.w(
+          'Recording for ${current.pinnedItemPublicId} is empty; submitting a blank answer',
+        );
+        await _finishRow(current, payload: '');
+        return;
+      }
       while (current.status != PendingMediaUploadStatus.ready.name) {
         current = await switch (PendingMediaUploadStatus.values.byName(
           current.status,
@@ -360,11 +370,29 @@ class MediaUploadCoordinator {
     );
   }
 
-  Future<void> _submitToOutbox(PendingMediaUpload row) async {
+  /// True when the bytes never reached Cloudinary and the local file is
+  /// missing or empty, so there is nothing that could ever be uploaded.
+  Future<bool> _isEmptyBeforeUpload(PendingMediaUpload row) async {
+    final status = PendingMediaUploadStatus.values.byName(row.status);
+    if (status != PendingMediaUploadStatus.recorded &&
+        status != PendingMediaUploadStatus.uploading) {
+      return false;
+    }
+    final file = File(row.localFilePath);
+    return !await file.exists() || await file.length() == 0;
+  }
+
+  Future<void> _submitToOutbox(PendingMediaUpload row) =>
+      _finishRow(row, payload: row.mediaPublicId!);
+
+  Future<void> _finishRow(
+    PendingMediaUpload row, {
+    required String payload,
+  }) async {
     await _outboxDao.upsertAnswer(
       attemptPublicId: row.attemptPublicId,
       pinnedItemPublicId: row.pinnedItemPublicId,
-      payload: row.mediaPublicId!,
+      payload: payload,
     );
     await _mediaDao.deleteRow(row.attemptPublicId, row.pinnedItemPublicId);
     // The answer now references the server-side media id, so the local WAV is
